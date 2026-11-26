@@ -11,11 +11,12 @@ from flask import Flask, jsonify, render_template, request
 from werkzeug.serving import make_server
 from werkzeug.utils import secure_filename
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtCore import Qt, pyqtSignal, QObject, QSize
+from PyQt5.QtGui import QPixmap, QFont
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QFileDialog,
-    QVBoxLayout, QHBoxLayout, QFrame, QMessageBox, QSizePolicy
+    QVBoxLayout, QHBoxLayout, QFrame, QMessageBox, QSizePolicy,
+    QListWidget, QSystemTrayIcon
 )
 
 APP_DIR = Path(__file__).resolve().parent
@@ -28,6 +29,13 @@ PORT = 5000
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB per request
 app.config["UPLOAD_FOLDER"] = DEFAULT_RECEIVE_DIR
+
+
+class UploadSignals(QObject):
+    received = pyqtSignal(str)
+
+
+upload_signals = UploadSignals()
 
 
 def get_local_ip() -> str:
@@ -92,6 +100,7 @@ def upload(token):
         destination = unique_destination(folder, safe_name)
         uploaded_file.save(destination)
         saved.append(destination.name)
+        upload_signals.received.emit(destination.name)
 
     if not saved:
         return jsonify(error="No valid files were selected."), 400
@@ -104,165 +113,335 @@ def too_large(_error):
     return jsonify(error="Upload is larger than the 1 GB request limit."), 413
 
 
+# ----------------------------------------------------------------------------
+# UI
+# ----------------------------------------------------------------------------
+
+STYLESHEET = """
+QWidget {
+    background: #101010;
+    color: #f5f5f5;
+    font-family: "Segoe UI", Arial;
+    font-size: 14px;
+}
+/* Labels must never paint their own background */
+QLabel { background: transparent; }
+
+QLabel#brand {
+    color: #e63946;
+    font-size: 38px;
+    font-weight: 800;
+}
+QLabel#tagline { color: #aaaaaa; font-size: 12px; font-weight: 600; }
+QLabel#muted   { color: #aaaaaa; }
+QLabel#caption { color: #999999; font-size: 11px; font-weight: 600; }
+QLabel#footer  { color: #666666; font-size: 11px; }
+
+/* Status pill: same green "notice" look as the web page */
+QLabel#status {
+    color: #65d99a;
+    background: #15231b;
+    border: 1px solid #315b43;
+    border-radius: 12px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+/* Card */
+QFrame#panel {
+    background: #1b1b1b;
+    border: 1px solid #343434;
+    border-radius: 20px;
+}
+QLabel#section {
+    color: #e63946;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+/* Inset fields (same as the web dropzone background) */
+QLabel#value {
+    background: #151515;
+    border: 1px solid #343434;
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: #eeeeee;
+}
+QLabel#url {
+    background: #151515;
+    border: 1px solid #343434;
+    border-radius: 10px;
+    padding: 11px 12px;
+    color: #cccccc;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 12px;
+}
+QLabel#empty {
+    color: #999999;
+    background: #151515;
+    border: 1.5px dashed #555555;
+    border-radius: 15px;
+    padding: 20px;
+}
+QLabel#qr {
+    background: white;
+    border-radius: 15px;
+}
+
+/* Buttons: primary = .send, secondary = .choose */
+QPushButton {
+    background: #e63946;
+    color: #ffffff;
+    border: 0;
+    border-radius: 11px;
+    padding: 14px 18px;
+    font-weight: 800;
+}
+QPushButton:hover   { background: #c92e3b; }
+QPushButton:pressed { background: #a92330; }
+QPushButton#secondary {
+    background: #292929;
+    border: 1px solid #555555;
+    border-radius: 10px;
+    font-weight: 700;
+}
+QPushButton#secondary:hover   { background: #383838; }
+QPushButton#secondary:pressed { background: #202020; }
+
+/* Received list: each row looks like the web page's .notice */
+QListWidget {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    outline: 0;
+}
+QListWidget::item {
+    background: #15231b;
+    border: 1px solid #315b43;
+    border-radius: 10px;
+    color: #8ce0ac;
+    padding: 10px 12px;
+    margin: 0 0 8px 0;
+}
+QListWidget::item:selected { background: #15231b; color: #8ce0ac; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #444444; border-radius: 4px; min-height: 24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+"""
+
+
+def spaced(label: QLabel, px: float) -> QLabel:
+    """QSS has no letter-spacing, so set it on the font (matches web letter-spacing)."""
+    font = label.font()
+    font.setLetterSpacing(QFont.AbsoluteSpacing, px)
+    label.setFont(font)
+    return label
+
+
+class QRLabel(QLabel):
+    """Square QR display that scales cleanly with the available width."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("qr")
+        self.setAlignment(Qt.AlignCenter)
+        self._source: QPixmap | None = None
+        policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMaximumSize(420, 420)
+
+    def set_source(self, pixmap: QPixmap):
+        self._source = pixmap
+        self._rescale()
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return width
+
+    def sizeHint(self) -> QSize:
+        return QSize(320, 320)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(220, 220)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._rescale()
+
+    def _rescale(self):
+        if self._source is None:
+            return
+        side = max(50, min(self.width(), self.height()) - 28)
+        self.setPixmap(
+            self._source.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        )
+
+
+def make_panel(heading: str, description: str | None = None):
+    """Create a styled panel and return (frame, layout)."""
+    frame = QFrame()
+    frame.setObjectName("panel")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(24, 22, 24, 24)
+    layout.setSpacing(12)
+
+    heading_label = QLabel(heading)
+    heading_label.setObjectName("section")
+    spaced(heading_label, 1.6)
+    layout.addWidget(heading_label)
+
+    if description:
+        desc = QLabel(description)
+        desc.setObjectName("muted")
+        desc.setWordWrap(True)
+        layout.addWidget(desc)
+    return frame, layout
+
+
 class LocalDropWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("LocalDrop | Private File Transfer")
-        self.setMinimumSize(760, 650)
-        self.resize(860, 720)
+        self.setMinimumSize(980, 640)
+        self.resize(1180, 760)
         self.server = None
         self.server_thread = None
         self.current_ip = get_local_ip()
         self.receive_dir = DEFAULT_RECEIVE_DIR
 
-        self.setStyleSheet("""
-            QWidget {
-                background: #101010;
-                color: #f3f3f3;
-                font-family: "Segoe UI", Arial;
-                font-size: 14px;
-            }
-            QLabel#brand {
-                color: #e63946;
-                font-size: 34px;
-                font-weight: 800;
-            }
-            QLabel#muted { color: #999999; }
-            QFrame#panel {
-                background: #1b1b1b;
-                border: 1px solid #333333;
-                border-radius: 16px;
-            }
-            QLabel#section {
-                color: #e63946;
-                font-size: 13px;
-                font-weight: 800;
-                letter-spacing: 1px;
-            }
-            QLabel#value {
-                background: #141414;
-                border: 1px solid #383838;
-                border-radius: 8px;
-                padding: 12px;
-                color: #eeeeee;
-            }
-            QPushButton {
-                background: #e63946;
-                color: white;
-                border: 0;
-                border-radius: 8px;
-                padding: 11px 16px;
-                font-weight: 700;
-            }
-            QPushButton:hover { background: #c92e3b; }
-            QPushButton:pressed { background: #a92330; }
-            QPushButton#secondary {
-                background: #292929;
-                border: 1px solid #444444;
-            }
-            QPushButton#secondary:hover { background: #383838; }
-            QLabel#status {
-                color: #55d68b;
-                font-weight: 700;
-            }
-        """)
+        self.setStyleSheet(STYLESHEET)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 22)
-        root.setSpacing(16)
+        root.setContentsMargins(36, 28, 36, 20)
+        root.setSpacing(20)
 
+        # ---- Header ----------------------------------------------------
         header = QHBoxLayout()
         title_box = QVBoxLayout()
+        title_box.setSpacing(2)
         brand = QLabel("LocalDrop")
         brand.setObjectName("brand")
+        spaced(brand, -1.5)
         subtitle = QLabel("PRIVATE NETWORK FILE TRANSFER")
-        subtitle.setObjectName("muted")
+        subtitle.setObjectName("tagline")
+        spaced(subtitle, 1.5)
         title_box.addWidget(brand)
         title_box.addWidget(subtitle)
         header.addLayout(title_box)
         header.addStretch()
-        self.status_label = QLabel("● SERVER STARTING")
+        self.status_label = QLabel("●  SERVER STARTING")
         self.status_label.setObjectName("status")
-        header.addWidget(self.status_label, alignment=Qt.AlignTop)
+        spaced(self.status_label, 0.8)
+        header.addWidget(self.status_label, alignment=Qt.AlignVCenter)
         root.addLayout(header)
 
-        # Storage panel
-        storage_panel = QFrame()
-        storage_panel.setObjectName("panel")
-        storage_layout = QVBoxLayout(storage_panel)
-        storage_layout.setContentsMargins(20, 18, 20, 18)
-        storage_layout.setSpacing(12)
+        # ---- Body: two columns ----------------------------------------
+        body = QHBoxLayout()
+        body.setSpacing(20)
+        root.addLayout(body, 1)
 
-        storage_heading = QLabel("01  /  STORAGE DESTINATION")
-        storage_heading.setObjectName("section")
-        storage_layout.addWidget(storage_heading)
+        left = QVBoxLayout()
+        left.setSpacing(20)
+        right = QVBoxLayout()
+        right.setSpacing(20)
+        body.addLayout(left, 6)
+        body.addLayout(right, 5)
 
-        storage_desc = QLabel("Files received from your phone will be saved here.")
-        storage_desc.setObjectName("muted")
-        storage_layout.addWidget(storage_desc)
-
+        # Storage panel (left, top)
+        storage_panel, storage_layout = make_panel(
+            "01  /  STORAGE DESTINATION",
+            "Files received from your phone will be saved here.",
+        )
         storage_row = QHBoxLayout()
+        storage_row.setSpacing(10)
         self.folder_label = QLabel(str(self.receive_dir))
         self.folder_label.setObjectName("value")
         self.folder_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.folder_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.folder_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.folder_label.setToolTip(str(self.receive_dir))
         storage_row.addWidget(self.folder_label, 1)
         browse_button = QPushButton("Browse folder")
         browse_button.setObjectName("secondary")
+        browse_button.setCursor(Qt.PointingHandCursor)
         browse_button.clicked.connect(self.choose_folder)
         storage_row.addWidget(browse_button)
         storage_layout.addLayout(storage_row)
-        root.addWidget(storage_panel)
+        left.addWidget(storage_panel)
 
-        # Connection panel
-        connection_panel = QFrame()
-        connection_panel.setObjectName("panel")
-        connection_layout = QVBoxLayout(connection_panel)
-        connection_layout.setContentsMargins(20, 18, 20, 20)
-        connection_layout.setSpacing(12)
+        # Received files panel (left, fills remaining height)
+        received_panel, received_layout = make_panel(
+            "03  /  RECEIVED FILES",
+            "Each completed file transfer will appear here.",
+        )
+        self.received_list = QListWidget()
+        self.received_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.received_list.setVisible(False)
+        received_layout.addWidget(self.received_list, 1)
+        self.empty_label = QLabel("No files received yet.\nScan the QR code to get started.")
+        self.empty_label.setObjectName("empty")
+        self.empty_label.setAlignment(Qt.AlignCenter)
+        received_layout.addWidget(self.empty_label, 1)
+        left.addWidget(received_panel, 1)
 
-        connection_heading = QLabel("02  /  CONNECT YOUR DEVICE")
-        connection_heading.setObjectName("section")
-        connection_layout.addWidget(connection_heading)
+        # Connection panel (right, full height)
+        connection_panel, connection_layout = make_panel(
+            "02  /  CONNECT YOUR DEVICE",
+            "Connect your phone to the same Wi-Fi hotspot, then scan this QR code.",
+        )
+        connection_panel.setMinimumWidth(440)
 
-        connection_desc = QLabel("Connect your phone to the same Wi-Fi hotspot, then scan this QR code.")
-        connection_desc.setObjectName("muted")
-        connection_desc.setWordWrap(True)
-        connection_layout.addWidget(connection_desc, alignment=Qt.AlignHCenter)
-
-        self.qr_label = QLabel()
-        self.qr_label.setFixedSize(230, 230)
-        self.qr_label.setAlignment(Qt.AlignCenter)
-        self.qr_label.setStyleSheet("background: white; border-radius: 10px; padding: 8px;")
-        connection_layout.addWidget(self.qr_label, alignment=Qt.AlignHCenter)
+        self.qr_label = QRLabel()
+        connection_layout.addWidget(self.qr_label, 1, alignment=Qt.AlignHCenter)
 
         scan_label = QLabel("SCAN TO CONNECT")
-        scan_label.setObjectName("muted")
+        scan_label.setObjectName("caption")
+        spaced(scan_label, 1.6)
         connection_layout.addWidget(scan_label, alignment=Qt.AlignHCenter)
 
         self.url_label = QLabel()
-        self.url_label.setObjectName("value")
+        self.url_label.setObjectName("url")
         self.url_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.url_label.setWordWrap(True)
+        self.url_label.setAlignment(Qt.AlignCenter)
+        self.url_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         connection_layout.addWidget(self.url_label)
 
-        actions = QHBoxLayout()
+        open_button = QPushButton("Open upload page")
+        open_button.setCursor(Qt.PointingHandCursor)
+        open_button.clicked.connect(self.open_url)
+        connection_layout.addWidget(open_button)
+
+        secondary_row = QHBoxLayout()
+        secondary_row.setSpacing(10)
         copy_button = QPushButton("Copy URL")
         copy_button.setObjectName("secondary")
+        copy_button.setCursor(Qt.PointingHandCursor)
         copy_button.clicked.connect(self.copy_url)
-        open_button = QPushButton("Open upload page")
-        open_button.clicked.connect(self.open_url)
         refresh_button = QPushButton("Refresh address")
         refresh_button.setObjectName("secondary")
+        refresh_button.setCursor(Qt.PointingHandCursor)
         refresh_button.clicked.connect(self.refresh_address)
-        actions.addWidget(copy_button)
-        actions.addWidget(open_button)
-        actions.addWidget(refresh_button)
-        connection_layout.addLayout(actions)
-        root.addWidget(connection_panel)
+        secondary_row.addWidget(copy_button)
+        secondary_row.addWidget(refresh_button)
+        connection_layout.addLayout(secondary_row)
+        right.addWidget(connection_panel, 1)
 
-        footer = QLabel("LOCALDROP V1  •  TRANSFERS STAY ON YOUR LOCAL NETWORK")
-        footer.setObjectName("muted")
+        # ---- Tray ------------------------------------------------------
+        self.tray = QSystemTrayIcon(self)
+        self.tray.setIcon(self.style().standardIcon(self.style().SP_ComputerIcon))
+        self.tray.setToolTip("LocalDrop")
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray.show()
+        upload_signals.received.connect(self.on_file_received)
+
+        # ---- Footer ----------------------------------------------------
+        footer = QLabel("LOCALDROP V1.1  ·  TRANSFERS STAY ON YOUR LOCAL NETWORK")
+        footer.setObjectName("footer")
+        spaced(footer, 0.8)
         footer.setAlignment(Qt.AlignCenter)
         root.addWidget(footer)
 
@@ -276,9 +455,9 @@ class LocalDropWindow(QWidget):
                 target=self.server.serve_forever, daemon=True
             )
             self.server_thread.start()
-            self.status_label.setText("● SERVER RUNNING")
+            self.status_label.setText("●  SERVER RUNNING")
         except OSError as exc:
-            self.status_label.setText("● SERVER ERROR")
+            self.status_label.setText("●  SERVER ERROR")
             QMessageBox.critical(
                 self, "LocalDrop could not start",
                 f"Could not start the local server on port {PORT}.\n\n"
@@ -296,9 +475,20 @@ class LocalDropWindow(QWidget):
         qr_image.save(buffer, format="PNG")
         pixmap = QPixmap()
         pixmap.loadFromData(buffer.getvalue(), "PNG")
-        self.qr_label.setPixmap(
-            pixmap.scaled(214, 214, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        )
+        self.qr_label.set_source(pixmap)
+
+    def on_file_received(self, filename: str):
+        self.empty_label.setVisible(False)
+        self.received_list.setVisible(True)
+        self.received_list.insertItem(0, f"✓  Received: {filename}")
+        while self.received_list.count() > 30:
+            self.received_list.takeItem(self.received_list.count() - 1)
+        self.status_label.setText("●  FILE RECEIVED")
+        if self.tray.isVisible():
+            self.tray.showMessage(
+                "LocalDrop — File received", filename,
+                QSystemTrayIcon.Information, 5000
+            )
 
     def choose_folder(self):
         selected = QFileDialog.getExistingDirectory(
@@ -309,10 +499,11 @@ class LocalDropWindow(QWidget):
             self.receive_dir.mkdir(parents=True, exist_ok=True)
             app.config["UPLOAD_FOLDER"] = self.receive_dir
             self.folder_label.setText(str(self.receive_dir))
+            self.folder_label.setToolTip(str(self.receive_dir))
 
     def copy_url(self):
         QApplication.clipboard().setText(self.connection_url())
-        self.status_label.setText("● URL COPIED")
+        self.status_label.setText("●  URL COPIED")
 
     def open_url(self):
         import webbrowser
@@ -321,7 +512,7 @@ class LocalDropWindow(QWidget):
     def refresh_address(self):
         self.current_ip = get_local_ip()
         self.update_connection_display()
-        self.status_label.setText("● ADDRESS REFRESHED")
+        self.status_label.setText("●  ADDRESS REFRESHED")
 
     def closeEvent(self, event):
         if self.server is not None:
