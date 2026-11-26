@@ -39,7 +39,7 @@
     }
     input{
         margin-top: 20px;
-        max-width: 1000%;
+        max-width: 100%;
 
     }
     button{
@@ -83,7 +83,48 @@
         <p id="status">waiting for files...</p>
     </div>
 
+    <script>
+        async function uploadFiles() {
+            const input = document.getElementById("files");
+            const status = document.getElementById("status");
 
+            if(!input.files.length){
+                status.textContent = " Please select the files first";
+                return;
+            }
+
+            const data = new FormData();
+
+
+            for(const file of input.files){
+                data.append("files",file);
+            }
+
+            status.textContent = "Uploading...";
+
+            try{
+
+                const response = await fetch("/upload/" + window.LOCALDROP_TOKEN,
+                    {
+                        method:"POST",
+                        body: data
+                    }
+                );
+
+
+                const result = await response.json();
+
+                if(!response.ok){
+                    throw new Error(result);
+                }
+
+                status.textContent = "successfully uploaded" + result.file.json(",");
+            }
+            catch(error){
+                status.textContent = "Upload failed " + error.message;
+            }
+        }
+    </script>
 
 </body>
 </html>
