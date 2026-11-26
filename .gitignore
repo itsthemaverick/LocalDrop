@@ -1,6 +1,6 @@
-venv/
-.venv/
 __pycache__/
+build/
+dist/
+release/
+*.spec
 received/
-*.pyc
-localdrop_qr.png

@@ -1,42 +1,59 @@
-# LocalDrop V1
+# LocalDrop
 
-A local-network file transfer desktop app. The desktop runs a Flask server and displays a QR code in a PyQt5 window.
+Send files from your phone to your PC over your local network. No internet, no cloud, no account.
 
-## Windows
-1. Install Python 3 (enable "Add Python to PATH").
-2. Double-click `run_windows.bat`.
-3. On first launch, the script creates `.venv` and installs dependencies.
-4. Connect your phone to the same Wi-Fi hotspot as the PC.
-5. Scan the QR code displayed in the desktop app.
+1. Start LocalDrop on the PC.
+2. Connect the phone to the same Wi-Fi / hotspot.
+3. Scan the QR code, pick files, tap **Send to PC**.
 
-## Linux
-1. Install Python 3, pip, venv support, and the Qt system libraries required by your distribution.
-2. Make the launcher executable: `chmod +x run_linux.sh`
-3. Run `./run_linux.sh`.
-4. Connect your phone to the same Wi-Fi network and scan the QR code.
+Files go to `Desktop/LocalDrop` by default (change it with **Browse folder**; the choice is remembered).
 
-On Debian/Ubuntu, if venv support is missing, install `python3-venv`. If the PyQt5 window cannot initialize due to missing Qt/X11 libraries, install your distribution's PyQt5/Qt runtime packages.
+## Run from source
 
-## Features
-- Choose the receiving folder through the desktop file manager.
-- QR code and local URL generated automatically.
-- Copy URL or open the upload page on the desktop.
-- Flask server runs in the background while the desktop window is open.
-- Multiple-file uploads and browser upload progress.
-- Access token required for the upload page and upload endpoint.
-- Duplicate filenames are saved with a numbered suffix.
-- 1 GB maximum per upload request.
+    pip install -r requirements.txt
+    python main.py
 
-## Network and safety notes
-- Both devices must be connected to the same local Wi-Fi/hotspot.
-- The app listens on port 5000 on all network interfaces.
-- Allow Python through the firewall only on trusted Private networks.
-- Do not port-forward port 5000 to the internet or share your QR code publicly.
-- Closing the desktop window stops the local server.
-- This is a V1 prototype, not a hardened public-facing file server.
+## Build real software (installer / AppImage)
 
-## V1.1 polish
-- Desktop window opens maximized with a larger 360 px QR display.
-- Desktop shows a live list of the latest 30 received files.
-- Each saved file triggers a Windows/Linux system-tray notification when the desktop environment supports tray notifications.
-- Phone page has a custom file picker, drag-and-drop area, cleaner styling, upload progress, and a separate success notice for each received file.
+    pip install -r requirements-build.txt
+    python build.py
+
+| OS | Output in `release/` |
+|----|----------------------|
+| Windows | `LocalDrop-Setup-<ver>.exe` (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)), plus a portable `.zip` |
+| Linux | `LocalDrop-<ver>-<arch>.AppImage` (needs [appimagetool](https://github.com/AppImage/appimagetool/releases) on PATH), plus a `.tar.gz` with `install.sh` |
+
+PyInstaller can't cross-compile, so build on each OS. Pushing a tag like `v1.2.0` (or running the workflow by hand)
+makes GitHub Actions build both and attach them as downloadable artifacts. For Linux builds, use an older
+distro (the workflow uses Ubuntu 22.04) so the binary runs on more systems.
+
+Your own icon: put `icon.png` and `icon.ico` in `assets/` before building.
+
+## Security model
+
+- Random 160-bit token in the QR code, new on every launch.
+- Only private / local-network client addresses are accepted.
+- First upload from a new device asks you to **Allow** or **Block** (can be switched off in the app).
+- Uploads only: nothing on your PC can be listed or downloaded.
+- Program/script file types (`.exe`, `.bat`, `.js`, `.ps1`, ...) are refused. Edit `BLOCKED_EXTENSIONS` in `main.py` to change this.
+- Not included: HTTPS. Traffic is plain HTTP, so use it on your own hotspot or home Wi-Fi, not on public networks.
+
+## Troubleshooting
+
+- **Phone can't connect (Windows):**
+  - During setup, keep **"Also allow on Public networks (needed for most phone hotspots)"** checked. Windows often marks phone hotspots and new Wi-Fi networks as *Public*.
+  - If you skipped it (or dismissed a Windows Firewall prompt), LocalDrop will show a firewall banner with an **Allow on this network** button, or you can switch the Wi-Fi profile to *Private* in **Settings > Network & internet**.
+- **Multiple network adapters / VPN / Windows Mobile Hotspot:** if your PC has a VPN, WSL/Hyper-V, or VirtualBox, use the **Address** dropdown in panel 02 (or click **Refresh address**) to switch to your Wi-Fi or Windows Mobile Hotspot (`192.168.137.1`) address.
+- **Self-diagnosis:** click **Test connection** to verify both `127.0.0.1` and the selected LAN IP from the PC, and check **Last request seen** to tell whether your phone's packets are reaching the PC at all.
+- **Phone-side checks:** turn off any VPN on the phone, disable Android's *"Switch to mobile data automatically"* (or briefly disable mobile data on no-internet hotspots), keep `http://` instead of `https://`, and avoid office/hotel Wi-Fi with AP/client isolation.
+- **Phone can't connect (Linux):** `sudo ufw allow 5000:5019/tcp` (or `sudo firewall-cmd --add-port=5000-5019/tcp` for `firewalld`).
+- **Windows "protected your PC" (SmartScreen):** the app is unsigned. Click *More info* > *Run anyway*.
+- **Log file:** `%APPDATA%\LocalDrop\localdrop.log` (Windows) or `~/.config/LocalDrop/localdrop.log` (Linux).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes (latest: **1.2.1**).
+
+## License
+
+PyQt5 is GPL-licensed, so release LocalDrop under **GPLv3** (add a `LICENSE` file with the GPLv3 text).
