@@ -84,6 +84,10 @@
     </div>
 
     <script>
+        window.LOCALDROP_TOKEN= {{token|tojson}};
+    </script>
+    
+    <script>
         async function uploadFiles() {
             const input = document.getElementById("files");
             const status = document.getElementById("status");
