@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AIR DROP</title>
+<style>
+    *{
+        box-sizing: border-box;
+    }
+    body{
+        margin: 0;
+        padding: 25px;
+        background: #101010;
+        color: white;
+        font-family: Arial, Helvetica, sans-serif;
+    }
+    .container{
+        max-width: 500px;
+        margin: 50px auto;
+
+    }
+    h1{
+        color: #e63946;
+        font-size: 32px;
+    }
+    .subtitle{
+        color: #aaa;
+        margin-bottom: 35px;
+
+    }
+    .upload{
+        border: 2px dashed #555;
+        border-radius: 15px;
+        padding: 35px 15px;
+        text-align: center;
+        background: #1b1b1b;
+
+    }
+    input{
+        margin-top: 20px;
+        max-width: 1000%;
+
+    }
+    button{
+        margin-top: 25px;
+        width: 100%;
+        padding:  15px;
+        border: none;
+        border-radius: 8px;
+        background: #e63946;
+        color: white;
+        font-size: 16px;
+        cursor: pointer;
+    }
+    #status{
+        margin-top: 20px;
+        color: #aaa;
+        overflow-wrap: anywhere;
+    }
+    .success{
+        color: #55d68b !important;
+    }
+</style>
+
+</head>
+<body>
+    <div class="container">
+        <h1>AirDrop</h1>
+        <p class="subtitle">
+            Transfers files Direct to PC 
+        </p>
+         
+        <div class="upload">
+            <h2>Select your Files</h2>
+            <p>Choose Files</p>
+
+            <input type="file" id="files" multiple>
+
+            <button onclick="uploadFiles()">Sens to PC</button>
+
+        </div>
+        <p id="status">waiting for files...</p>
+    </div>
+
+
+
+</body>
+</html>
