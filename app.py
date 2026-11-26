@@ -30,7 +30,7 @@ def get_local_ip():
 
 @app.route("/")
 def home():
-    return "Server running !!!"
+    return render_template("index.html",token=TOKEN)
 
 @app.route("/upload/<token>",methods=["POST"])
 def upload(token):
