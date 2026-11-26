@@ -1,409 +1,153 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#101010">
-    <title>LocalDrop | AirDrop for your PC</title>
-
+    <title>LocalDrop</title>
     <style>
-        * {
-            box-sizing: border-box;
-        }
-
+        * { box-sizing: border-box; }
         body {
-            margin: 0;
-            padding: 25px;
-            min-height: 100vh;
-            background: #101010;
-            color: white;
+            margin: 0; padding: 25px; min-height: 100vh;
+            background: #101010; color: white;
             font-family: Arial, Helvetica, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
+            display: flex; justify-content: center; align-items: center;
         }
-
-        .container {
-            width: 100%;
-            max-width: 500px;
-        }
-
-        h1 {
-            color: #e63946;
-            font-size: 36px;
-            margin-bottom: 8px;
-            letter-spacing: -1px;
-        }
-
-        .subtitle {
-            color: #aaa;
-            margin-bottom: 35px;
-            font-size: 16px;
-        }
-
+        .container { width: 100%; max-width: 500px; }
+        h1 { color: #e63946; font-size: 36px; margin-bottom: 8px; }
+        .subtitle { color: #aaa; margin-bottom: 32px; }
         .upload {
-            border: 2px dashed #555;
-            border-radius: 16px;
-            padding: 35px 20px;
-            text-align: center;
-            background: #1b1b1b;
-            transition: border-color 0.2s;
+            border: 2px dashed #555; border-radius: 16px;
+            padding: 35px 20px; text-align: center; background: #1b1b1b;
         }
-
-        .upload:hover {
-            border-color: #e63946;
-        }
-
-        h2 {
-            font-size: 23px;
-            margin-top: 0;
-        }
-
-        .choose-text {
-            color: #aaa;
-        }
-
-        input[type="file"] {
-            display: block;
-            margin: 22px auto 0;
-            max-width: 100%;
-            color: #ddd;
-        }
-
+        input[type=file] { display: block; margin: 22px auto 0; max-width: 100%; color: #ddd; }
         button {
-            margin-top: 25px;
-            width: 100%;
-            padding: 16px;
-            border: none;
-            border-radius: 9px;
-            background: #e63946;
-            color: white;
-            font-size: 16px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: background 0.2s, transform 0.2s;
+            margin-top: 25px; width: 100%; padding: 16px; border: 0;
+            border-radius: 9px; background: #e63946; color: white;
+            font-size: 16px; font-weight: bold; cursor: pointer;
         }
-
-        button:hover:not(:disabled) {
-            background: #c92e3b;
-            transform: translateY(-1px);
-        }
-
-        button:disabled {
-            opacity: 0.55;
-            cursor: not-allowed;
-        }
-
-        #selectedFiles {
-            margin-top: 18px;
-            color: #aaa;
-            font-size: 13px;
-            overflow-wrap: anywhere;
-        }
-
-        .progress-section {
-            margin-top: 25px;
-        }
-
-        .progress-info {
-            display: flex;
-            justify-content: space-between;
-            font-size: 13px;
-            color: #bbb;
-            margin-bottom: 9px;
-        }
-
-        .progress-track {
-            width: 100%;
-            height: 10px;
-            background: #333;
-            border-radius: 20px;
-            overflow: hidden;
-        }
-
-        .progress-fill {
-            width: 0%;
-            height: 100%;
-            background: #e63946;
-            border-radius: 20px;
-            transition: width 0.15s;
-        }
-
-        #status {
-            margin-top: 22px;
-            color: #aaa;
-            overflow-wrap: anywhere;
-            line-height: 1.5;
-        }
-
-        .success {
-            color: #55d68b !important;
-        }
-
-        .error {
-            color: #ff7373 !important;
-        }
-
-        .footer {
-            margin-top: 25px;
-            color: #666;
-            font-size: 12px;
-            text-align: center;
-        }
-
-        [hidden] {
-            display: none !important;
-        }
+        button:disabled { opacity: .55; cursor: not-allowed; }
+        #selectedFiles, #status { color: #aaa; overflow-wrap: anywhere; line-height: 1.5; }
+        .progress-section { margin-top: 24px; }
+        .progress-info { display: flex; justify-content: space-between; color: #bbb; font-size: 13px; margin-bottom: 8px; }
+        .progress-track { height: 10px; background: #333; border-radius: 20px; overflow: hidden; }
+        .progress-fill { width: 0%; height: 100%; background: #e63946; transition: width .15s; }
+        .success { color: #55d68b !important; }
+        .error { color: #ff7373 !important; }
+        .footer { margin-top: 24px; color: #666; font-size: 12px; text-align: center; }
+        [hidden] { display: none !important; }
     </style>
 </head>
-
 <body>
-
-    <div class="container">
-
-        <h1>AirDrop</h1>
-
-        <p class="subtitle">
-            Transfer files directly to your PC.
-            No internet required.
-        </p>
-
-        <div class="upload">
-
-            <h2>Select your Files</h2>
-
-            <p class="choose-text">
-                Choose files from your device
-            </p>
-
-            <input type="file" id="files" multiple>
-
-            <p id="selectedFiles">
-                No files selected
-            </p>
-
-            <button id="uploadButton" onclick="uploadFiles()">
-                Send to PC
-            </button>
-
-        </div>
-
-        <div class="progress-section" id="progressSection" hidden>
-
-            <div class="progress-info">
-                <span id="progressLabel">Uploading...</span>
-                <span id="progressPercent">0%</span>
-            </div>
-
-            <div
-                class="progress-track"
-                role="progressbar"
-                aria-label="Upload progress"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="0"
-                id="progressTrack"
-            >
-                <div class="progress-fill" id="progressBar"></div>
-            </div>
-
-        </div>
-
-        <p id="status">Waiting for files...</p>
-
-        <div class="footer">
-            AIRDROP · PRIVATE LOCAL NETWORK TRANSFER
-        </div>
-
+<div class="container">
+    <h1>LocalDrop</h1>
+    <p class="subtitle">Transfer files directly to your PC. No internet required.</p>
+    <div class="upload">
+        <h2>Select your files</h2>
+        <p style="color:#aaa">Choose files from your device</p>
+        <input type="file" id="files" multiple>
+        <p id="selectedFiles">No files selected</p>
+        <button id="uploadButton" onclick="uploadFiles()">Send to PC</button>
     </div>
+    <div class="progress-section" id="progressSection" hidden>
+        <div class="progress-info">
+            <span id="progressLabel">Uploading...</span>
+            <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Upload progress"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+            <div class="progress-fill" id="progressBar"></div>
+        </div>
+    </div>
+    <p id="status">Waiting for files...</p>
+    <div class="footer">LOCALDROP · PRIVATE LOCAL NETWORK TRANSFER</div>
+</div>
+<script>
+    window.LOCALDROP_TOKEN = {{ token | tojson }};
+    const input = document.getElementById("files");
+    const status = document.getElementById("status");
+    const button = document.getElementById("uploadButton");
+    const progressSection = document.getElementById("progressSection");
+    const progressBar = document.getElementById("progressBar");
+    const progressPercent = document.getElementById("progressPercent");
+    const progressLabel = document.getElementById("progressLabel");
+    const progressTrack = document.getElementById("progressTrack");
+    const selectedFiles = document.getElementById("selectedFiles");
 
-    <!-- Flask inserts the private token here -->
-    <script>
-        window.LOCALDROP_TOKEN = {{ token | tojson }};
-    </script>
+    input.addEventListener("change", () => {
+        selectedFiles.textContent = input.files.length
+            ? `${input.files.length} file(s) selected`
+            : "No files selected";
+    });
 
-    <script>
-
-        const input = document.getElementById("files");
-        const status = document.getElementById("status");
-        const button = document.getElementById("uploadButton");
-
-        const progressSection =
-            document.getElementById("progressSection");
-
-        const progressBar =
-            document.getElementById("progressBar");
-
-        const progressPercent =
-            document.getElementById("progressPercent");
-
-        const progressLabel =
-            document.getElementById("progressLabel");
-
-        const progressTrack =
-            document.getElementById("progressTrack");
-
-        const selectedFiles =
-            document.getElementById("selectedFiles");
-
-
-        // Display selected file information
-        input.addEventListener("change", function () {
-
-            if (input.files.length === 0) {
-                selectedFiles.textContent = "No files selected";
-                return;
-            }
-
-            selectedFiles.textContent =
-                input.files.length + " file(s) selected";
-
-        });
-
-
-        // Upload files to the Flask server
-        function uploadFiles() {
-
-            if (!input.files.length) {
-                status.textContent = "Please select files first.";
-                status.className = "error";
-                return;
-            }
-
-            const data = new FormData();
-
-            for (const file of input.files) {
-                data.append("files", file);
-            }
-
-            const xhr = new XMLHttpRequest();
-
-            button.disabled = true;
-            button.textContent = "Uploading...";
-
-            status.textContent = "Preparing your files...";
-            status.className = "";
-
-            progressSection.hidden = false;
-
-            progressBar.style.width = "0%";
-            progressPercent.textContent = "0%";
-            progressLabel.textContent = "Uploading...";
-
-            progressTrack.setAttribute("aria-valuenow", "0");
-
-
-            // Track upload progress
-            xhr.upload.addEventListener("progress", function (event) {
-
-                if (event.lengthComputable) {
-
-                    const percentage = Math.round(
-                        (event.loaded / event.total) * 100
-                    );
-
-                    progressBar.style.width = percentage + "%";
-                    progressPercent.textContent = percentage + "%";
-
-                    progressTrack.setAttribute(
-                        "aria-valuenow",
-                        percentage
-                    );
-
-                    status.textContent =
-                        "Sending files... " + percentage + "%";
-
-                    if (percentage === 100) {
-                        progressLabel.textContent = "Processing...";
-                        status.textContent =
-                            "Files sent. Waiting for PC...";
-                    }
-                }
-
-            });
-
-
-            // Send the request
-            xhr.open(
-                "POST",
-                "/upload/" + encodeURIComponent(window.LOCALDROP_TOKEN)
-            );
-
-            xhr.onload = function () {
-
-                button.disabled = false;
-                button.textContent = "Send to PC";
-
-                let result;
-
-                try {
-                    result = JSON.parse(xhr.responseText);
-                } catch (error) {
-                    result = null;
-                }
-
-                if (xhr.status >= 200 && xhr.status < 300) {
-
-                    const uploadedFiles =
-                        result && Array.isArray(result.files)
-                            ? result.files
-                            : [];
-
-                    progressBar.style.width = "100%";
-                    progressPercent.textContent = "100%";
-                    progressLabel.textContent = "Complete";
-
-                    progressTrack.setAttribute("aria-valuenow", "100");
-
-                    status.textContent = uploadedFiles.length
-                        ? "Successfully uploaded: " +
-                          uploadedFiles.join(", ")
-                        : "Upload completed.";
-
-                    status.className = "success";
-
-                    input.value = "";
-                    selectedFiles.textContent = "No files selected";
-
-                } else {
-
-                    const errorMessage =
-                        result && result.error
-                            ? result.error
-                            : xhr.responseText || "Server error";
-
-                    status.textContent =
-                        "Upload failed: " + errorMessage;
-
-                    status.className = "error";
-                    progressLabel.textContent = "Failed";
-                }
-
-            };
-
-
-            // Network error
-            xhr.onerror = function () {
-
-                button.disabled = false;
-                button.textContent = "Send to PC";
-
-                status.textContent =
-                    "Network error. Check your connection.";
-
-                status.className = "error";
-                progressLabel.textContent = "Failed";
-
-            };
-
-
-            // Send the files
-            xhr.send(data);
-
+    function uploadFiles() {
+        if (!input.files.length) {
+            status.textContent = "Please select files first.";
+            status.className = "error";
+            return;
         }
 
-    </script>
+        const data = new FormData();
+        for (const file of input.files) data.append("files", file);
 
+        const xhr = new XMLHttpRequest();
+        button.disabled = true;
+        button.textContent = "Uploading...";
+        status.className = "";
+        status.textContent = "Preparing your files...";
+        progressSection.hidden = false;
+        progressBar.style.width = "0%";
+        progressPercent.textContent = "0%";
+        progressLabel.textContent = "Uploading...";
+        progressTrack.setAttribute("aria-valuenow", "0");
+
+        xhr.upload.addEventListener("progress", event => {
+            if (!event.lengthComputable) return;
+            const percent = Math.round(event.loaded / event.total * 100);
+            progressBar.style.width = percent + "%";
+            progressPercent.textContent = percent + "%";
+            progressTrack.setAttribute("aria-valuenow", String(percent));
+            progressLabel.textContent = percent === 100 ? "Processing..." : "Uploading...";
+            status.textContent = percent === 100
+                ? "Files sent. Waiting for PC..."
+                : `Sending files... ${percent}%`;
+        });
+
+        xhr.open("POST", "/upload/" + encodeURIComponent(window.LOCALDROP_TOKEN));
+        xhr.onload = () => {
+            button.disabled = false;
+            button.textContent = "Send to PC";
+            let result = null;
+            try { result = JSON.parse(xhr.responseText); } catch (_) {}
+
+            if (xhr.status >= 200 && xhr.status < 300) {
+                const names = result && Array.isArray(result.files) ? result.files : [];
+                progressBar.style.width = "100%";
+                progressPercent.textContent = "100%";
+                progressLabel.textContent = "Complete";
+                progressTrack.setAttribute("aria-valuenow", "100");
+                status.textContent = names.length
+                    ? "Successfully uploaded: " + names.join(", ")
+                    : "Upload completed.";
+                status.className = "success";
+                input.value = "";
+                selectedFiles.textContent = "No files selected";
+            } else {
+                status.textContent = "Upload failed: " +
+                    (result && result.error ? result.error : xhr.responseText || "Server error");
+                status.className = "error";
+                progressLabel.textContent = "Failed";
+            }
+        };
+        xhr.onerror = () => {
+            button.disabled = false;
+            button.textContent = "Send to PC";
+            status.textContent = "Network error. Check that both devices are on the same hotspot.";
+            status.className = "error";
+            progressLabel.textContent = "Failed";
+        };
+        xhr.send(data);
+    }
+</script>
 </body>
 </html>
