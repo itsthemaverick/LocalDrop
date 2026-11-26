@@ -74,3 +74,15 @@ def upload(token):
         saved.append(destination.name)
 
     return {"status": "success","files" : saved}
+
+
+if __name__ =="__main__":
+
+    ip = get_local_ip()
+
+    print("\n ======= AIRDROP ========")
+    print(f"Server : http://{ip}:5000")
+    print(f"Upload Token : {TOKEN}")
+
+
+    app.run(host="0.0.0.0",port=5000,debug=False)
