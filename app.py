@@ -28,6 +28,49 @@ def get_local_ip():
     finally:
         s.close()
 
+@app.route("/")
+def home():
+    return "Server running !!!"
+
+@app.route("/upload/<token>",methods=["POST"])
+def upload(token):
+    #verify access token
+    if not secrets.compare_digest(token,TOKEN):
+        return "Unauthorized",403
+
+    if "files" not in request.files:
+        return "NO files received",400
 
 
+    files = request.files.getlist("files")
+    saved = []
 
+
+    for file in files:
+        if not file.filename:
+            continue
+
+        filename = secure_filename(file.filename)
+
+        if not filename:
+            continue
+
+        destination = UPLOAD_F/filename
+
+
+        #Avoid Overwriting Files that already exist 
+
+        if destination.exists():
+            stem = destination.stem
+            suffix = destination.suffix
+            counter = 1
+
+
+            while destination.exists():
+                destination = UPLOAD_F/f"{stem}_{counter}{suffix}"
+                counter+=1
+
+        file.save(destination)
+        saved.append(destination.name)
+
+    return {"status": "success","files" : saved}
