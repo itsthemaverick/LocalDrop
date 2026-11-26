@@ -3,6 +3,8 @@ from pathlib import Path
 from werkzeug.utils import secure_filename
 import socket
 import secrets
+import qrcode
+import webbrowser
 
 app = Flask(__name__)
 
@@ -30,7 +32,13 @@ def get_local_ip():
 
 @app.route("/")
 def home():
-    return render_template("index.html",token=TOKEN)
+
+    supplied_token = request.args.get("token", "")
+
+    if not secrets.compare_digest(supplied_token, TOKEN):
+        return "Unauthorized. Scan the LocalDrop QR code.", 403
+
+    return render_template("index.html", token=TOKEN)
 
 @app.route("/upload/<token>",methods=["POST"])
 def upload(token):
@@ -76,13 +84,30 @@ def upload(token):
     return {"status": "success","files" : saved}
 
 
-if __name__ =="__main__":
+if __name__ == "__main__":
 
     ip = get_local_ip()
 
-    print("\n ======= AIRDROP ========")
-    print(f"Server : http://{ip}:5000")
-    print(f"Upload Token : {TOKEN}")
+    # Create the private connection URL
+    url = f"http://{ip}:5000/?token={TOKEN}"
 
+    # Generate QR code
+    qr = qrcode.make(url)
 
-    app.run(host="0.0.0.0",port=5000,debug=False)
+    qr_path = Path("localdrop_qr.png")
+    qr.save(qr_path)
+
+    print("\n===== LOCALDROP =====")
+    print(f"Server: http://{ip}:5000")
+    print(f"Connection URL: {url}")
+    print(f"Save location: {UPLOAD_FOLDER.resolve()}")
+    print("=====================\n")
+
+    # Open QR code on the desktop
+    webbrowser.open(qr_path.resolve().as_uri())
+
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=False
+    )
