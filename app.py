@@ -100,7 +100,7 @@ if __name__ == "__main__":
     print("\n===== LOCALDROP =====")
     print(f"Server: http://{ip}:5000")
     print(f"Connection URL: {url}")
-    print(f"Save location: {UPLOAD_FOLDER.resolve()}")
+    print(f"Save location: {UPLOAD_F.resolve()}")
     print("=====================\n")
 
     # Open QR code on the desktop

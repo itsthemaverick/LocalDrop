@@ -1,0 +1,6 @@
+venv/
+.venv/
+__pycache__/
+received/
+*.pyc
+localdrop_qr.png
