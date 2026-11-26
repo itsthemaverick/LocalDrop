@@ -34,3 +34,9 @@ On Debian/Ubuntu, if venv support is missing, install `python3-venv`. If the PyQ
 - Do not port-forward port 5000 to the internet or share your QR code publicly.
 - Closing the desktop window stops the local server.
 - This is a V1 prototype, not a hardened public-facing file server.
+
+## V1.1 polish
+- Desktop window opens maximized with a larger 360 px QR display.
+- Desktop shows a live list of the latest 30 received files.
+- Each saved file triggers a Windows/Linux system-tray notification when the desktop environment supports tray notifications.
+- Phone page has a custom file picker, drag-and-drop area, cleaner styling, upload progress, and a separate success notice for each received file.
