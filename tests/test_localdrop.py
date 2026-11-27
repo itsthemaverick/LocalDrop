@@ -322,6 +322,59 @@ class TestSecurityAndFlask(unittest.TestCase):
         self.assertTrue((Path(self.tmpdir.name) / "hello.txt").exists())
         self.assertFalse((Path(self.tmpdir.name) / "bad.exe").exists())
 
+    def test_pc_to_phone_share_list_download_and_auth(self):
+        localdrop.shared_files.clear()
+        doc_path = Path(self.tmpdir.name) / "notes_resume.pdf"
+        doc_bytes = b"%PDF-1.4\nhello localdrop\n"
+        doc_path.write_bytes(doc_bytes)
+
+        try:
+            added = localdrop.shared_files.add([doc_path, doc_path])
+            self.assertEqual(len(added), 1)
+            file_id = added[0].file_id
+
+            # Bad token must be denied
+            bad_list = self.client.get("/shared/wrong-token", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(bad_list.status_code, 403)
+            bad_dl = self.client.get(f"/download/wrong-token/{file_id}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(bad_dl.status_code, 403)
+
+            # Valid listing does not leak full filesystem path
+            ok_list = self.client.get(f"/shared/{localdrop.TOKEN}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(ok_list.status_code, 200)
+            payload = ok_list.get_json()
+            self.assertEqual(len(payload["files"]), 1)
+            entry = payload["files"][0]
+            self.assertEqual(entry["name"], "notes_resume.pdf")
+            self.assertEqual(entry["size"], len(doc_bytes))
+            self.assertNotIn(str(self.tmpdir.name), ok_list.get_data(as_text=True))
+
+            # Home page renders both Send and Receive UI
+            page = self.client.get(f"/?token={localdrop.TOKEN}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(page.status_code, 200)
+            html = page.get_data(as_text=True)
+            self.assertIn("Receive from PC", html)
+            self.assertIn("/shared/", html)
+            self.assertIn("/download/", html)
+
+            # Valid download returns exact bytes
+            with self.client.get(
+                f"/download/{localdrop.TOKEN}/{file_id}",
+                environ_base={"REMOTE_ADDR": "192.168.1.25"},
+            ) as dl_resp:
+                self.assertEqual(dl_resp.status_code, 200)
+                self.assertEqual(dl_resp.data, doc_bytes)
+                self.assertIn("attachment", dl_resp.headers.get("Content-Disposition", ""))
+
+            # Disconnected / deleted file is automatically pruned
+            doc_path.unlink()
+            after_delete = self.client.get(f"/shared/{localdrop.TOKEN}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(after_delete.get_json()["files"], [])
+            missing_dl = self.client.get(f"/download/{localdrop.TOKEN}/{file_id}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+            self.assertEqual(missing_dl.status_code, 404)
+        finally:
+            localdrop.shared_files.clear()
+
     def test_window_fits_1366x768_when_qt_available(self):
         if QT_STUBBED:
             self.skipTest("PyQt5 not installed in this environment")
@@ -338,7 +391,18 @@ class TestSecurityAndFlask(unittest.TestCase):
             min_sz = win.minimumSizeHint()
             self.assertLessEqual(min_sz.width(), 1366)
             self.assertLessEqual(min_sz.height(), 728)
+
+            # Verify desktop Send-to-Phone list operations
+            sample = Path(self.tmpdir.name) / "report.txt"
+            sample.write_text("hi", encoding="utf-8")
+            win.add_shared_paths([sample])
+            self.assertEqual(win.shared_list.count(), 1)
+            self.assertTrue(win.clear_share_button.isEnabled())
+            win.clear_shared_files()
+            self.assertEqual(win.shared_list.count(), 0)
+            self.assertFalse(win.clear_share_button.isEnabled())
         finally:
+            localdrop.shared_files.clear()
             win.close()
 
 
