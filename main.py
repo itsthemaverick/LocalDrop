@@ -1,7 +1,8 @@
-"""LocalDrop - private file transfer from your phone to your PC over the local network."""
+"""LocalDrop - private two-way file transfer between your phone and PC over the local network."""
 from __future__ import annotations
 
 import ctypes
+from dataclasses import dataclass
 from datetime import datetime
 import io
 import ipaddress
@@ -24,21 +25,21 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
 import qrcode
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.serving import make_server
 
 from PyQt5.QtCore import Qt, pyqtSignal, QObject, QRect, QSize, QStandardPaths, QTimer
 from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QListWidget, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStyle,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStyle,
     QSystemTrayIcon, QVBoxLayout, QWidget
 )
 
 import netdiag
 
 APP_NAME = "LocalDrop"
-APP_VERSION = "1.2.1"
+APP_VERSION = "0.4.0"
 
 PORT_CANDIDATES = list(range(5000, 5020))   # first free port is used; 0 = let the OS pick
 MAX_REQUEST_BYTES = 8 * 1024 * 1024 * 1024  # 8 GB per request
@@ -146,6 +147,7 @@ app.config["UPLOAD_FOLDER"] = resolve_receive_dir()
 
 class UploadSignals(QObject):
     received = pyqtSignal(str)
+    sent = pyqtSignal(str)
     approval_requested = pyqtSignal(str)
     request_seen = pyqtSignal(str, str, str)
     env_probed = pyqtSignal(object, object)
@@ -154,6 +156,110 @@ class UploadSignals(QObject):
 
 
 upload_signals = UploadSignals()
+
+
+def format_size(num_bytes: int) -> str:
+    """Format a byte count into a short human-readable string."""
+    value = float(max(0, num_bytes))
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024.0 or unit == "GB":
+            return f"{int(value)} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024.0
+    return f"{num_bytes} B"
+
+
+@dataclass
+class SharedFile:
+    file_id: str
+    path: Path
+    name: str
+    size: int
+
+
+class SharedFiles:
+    """Thread-safe registry of PC files/documents explicitly shared for the phone to download."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._items: dict[str, SharedFile] = {}
+
+    def add(self, paths: list[str | Path]) -> list[SharedFile]:
+        added: list[SharedFile] = []
+        with self._lock:
+            existing_paths = {item.path: item for item in self._items.values()}
+            for raw in paths:
+                try:
+                    resolved = Path(raw).resolve()
+                    if not resolved.is_file() or not os.access(resolved, os.R_OK):
+                        continue
+                    size = resolved.stat().st_size
+                except OSError:
+                    continue
+
+                if resolved in existing_paths:
+                    existing_paths[resolved].size = size
+                    continue
+
+                file_id = secrets.token_urlsafe(8)
+                item = SharedFile(file_id=file_id, path=resolved, name=resolved.name, size=size)
+                self._items[file_id] = item
+                existing_paths[resolved] = item
+                added.append(item)
+        return added
+
+    def remove(self, file_id: str) -> bool:
+        with self._lock:
+            return self._items.pop(file_id, None) is not None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+    def get(self, file_id: str) -> SharedFile | None:
+        with self._lock:
+            item = self._items.get(file_id)
+            if item is None:
+                return None
+            try:
+                if not item.path.is_file():
+                    self._items.pop(file_id, None)
+                    return None
+                item.size = item.path.stat().st_size
+            except OSError:
+                self._items.pop(file_id, None)
+                return None
+            return item
+
+    def list_items(self) -> list[SharedFile]:
+        live: list[SharedFile] = []
+        stale: list[str] = []
+        with self._lock:
+            for file_id, item in self._items.items():
+                try:
+                    if item.path.is_file():
+                        item.size = item.path.stat().st_size
+                        live.append(item)
+                    else:
+                        stale.append(file_id)
+                except OSError:
+                    stale.append(file_id)
+            for file_id in stale:
+                self._items.pop(file_id, None)
+        return live
+
+    def to_public_list(self) -> list[dict]:
+        return [
+            {
+                "id": item.file_id,
+                "name": item.name,
+                "size": item.size,
+                "size_label": format_size(item.size),
+            }
+            for item in self.list_items()
+        ]
+
+
+shared_files = SharedFiles()
 
 
 class RequestTracker:
@@ -395,6 +501,31 @@ def upload(token):
     return jsonify(status="success", files=saved, skipped=skipped, failed=failed)
 
 
+@app.route("/shared/<token>", methods=["GET"])
+def list_shared(token):
+    if not authorized(token):
+        _record_inbound_request("denied (bad token)")
+        return jsonify(error="Unauthorized. Scan the current LocalDrop QR code."), 403
+    return jsonify(files=shared_files.to_public_list())
+
+
+@app.route("/download/<token>/<file_id>", methods=["GET"])
+def download_shared(token, file_id):
+    if not authorized(token):
+        _record_inbound_request("denied (bad token)")
+        return jsonify(error="Unauthorized. Scan the current LocalDrop QR code."), 403
+
+    if not approvals.check(request.remote_addr or ""):
+        return jsonify(error="The PC owner did not approve this device."), 403
+
+    item = shared_files.get(file_id)
+    if item is None:
+        return jsonify(error="This file is no longer shared from the PC."), 404
+
+    upload_signals.sent.emit(item.name)
+    return send_file(item.path, as_attachment=True, download_name=item.name)
+
+
 @app.errorhandler(413)
 def too_large(_error):
     return jsonify(error="Upload is larger than the request size limit."), 413
@@ -469,7 +600,7 @@ QLabel#empty {
     background: #151515;
     border: 1.5px dashed #555555;
     border-radius: 15px;
-    padding: 20px;
+    padding: 12px 16px;
 }
 
 /* Buttons: primary = .send, secondary = .choose */
@@ -586,6 +717,23 @@ QListWidget::item {
     margin: 0 0 8px 0;
 }
 QListWidget::item:selected { background: #15231b; color: #8ce0ac; }
+QListWidget#sharedList::item {
+    background: #151515;
+    border: 1px solid #383838;
+    border-radius: 10px;
+    color: #f0f0f0;
+    padding: 9px 12px;
+    margin: 0 0 6px 0;
+}
+QListWidget#sharedList::item:selected {
+    background: #241719;
+    border: 1px solid #e63946;
+    color: #ffffff;
+}
+QPushButton#compactSecondary:disabled {
+    opacity: 0.45;
+    color: #777777;
+}
 QScrollArea { background: transparent; border: 0; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
@@ -682,6 +830,7 @@ class LocalDropWindow(QWidget):
 
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1180, int(screen.width() * 0.92)), min(780, int(screen.height() * 0.92)))
+        self.setAcceptDrops(True)
 
         self.setStyleSheet(STYLESHEET)
 
@@ -742,22 +891,68 @@ class LocalDropWindow(QWidget):
         storage_layout.addLayout(storage_row)
         left.addWidget(storage_panel)
 
-        # Received files panel (left, fills remaining height)
+        # Send-to-phone panel (left, middle)
+        send_panel, send_layout = make_panel(
+            "03  /  SEND TO PHONE",
+            "Pick or drop documents/files here for your phone to download.",
+        )
+        send_actions = QHBoxLayout()
+        send_actions.setSpacing(8)
+        add_share_button = QPushButton("Add files to send")
+        add_share_button.setObjectName("compact")
+        add_share_button.setCursor(Qt.PointingHandCursor)
+        add_share_button.clicked.connect(self.choose_shared_files)
+        self.remove_share_button = QPushButton("Remove")
+        self.remove_share_button.setObjectName("compactSecondary")
+        self.remove_share_button.setCursor(Qt.PointingHandCursor)
+        self.remove_share_button.setEnabled(False)
+        self.remove_share_button.clicked.connect(self.remove_selected_shared_file)
+        self.clear_share_button = QPushButton("Clear")
+        self.clear_share_button.setObjectName("compactSecondary")
+        self.clear_share_button.setCursor(Qt.PointingHandCursor)
+        self.clear_share_button.setEnabled(False)
+        self.clear_share_button.clicked.connect(self.clear_shared_files)
+        send_actions.addWidget(add_share_button)
+        send_actions.addStretch()
+        send_actions.addWidget(self.remove_share_button)
+        send_actions.addWidget(self.clear_share_button)
+        send_layout.addLayout(send_actions)
+
+        self.shared_list = QListWidget()
+        self.shared_list.setObjectName("sharedList")
+        self.shared_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.shared_list.setMinimumHeight(64)
+        self.shared_list.setVisible(False)
+        self.shared_list.itemSelectionChanged.connect(self._update_share_buttons)
+        send_layout.addWidget(self.shared_list, 1)
+
+        self.shared_empty_label = QLabel(
+            "No documents shared yet.\nClick 'Add files to send' or drag files here."
+        )
+        self.shared_empty_label.setObjectName("empty")
+        self.shared_empty_label.setAlignment(Qt.AlignCenter)
+        self.shared_empty_label.setWordWrap(True)
+        self.shared_empty_label.setMinimumHeight(64)
+        send_layout.addWidget(self.shared_empty_label, 1)
+        left.addWidget(send_panel, 1)
+
+        # Received files panel (left, bottom)
         received_panel, received_layout = make_panel(
-            "03  /  RECEIVED FILES",
-            "Each completed file transfer will appear here.",
+            "04  /  RECEIVED FILES",
+            "Each completed file transfer from your phone will appear here.",
         )
         self.received_list = QListWidget()
         self.received_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.received_list.setMinimumHeight(64)
         self.received_list.setVisible(False)
         received_layout.addWidget(self.received_list, 1)
         self.empty_label = QLabel(
-            "No files received yet.\nScan the QR code to get started.\n\n"
-            "Can't connect? Check any firewall notice in panel 02 or click 'Test connection'."
+            "No files received yet.\nScan the QR code to get started."
         )
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
+        self.empty_label.setMinimumHeight(64)
         received_layout.addWidget(self.empty_label, 1)
         left.addWidget(received_panel, 1)
 
@@ -901,7 +1096,7 @@ class LocalDropWindow(QWidget):
         self.tips_box.setVisible(False)
         connection_layout.addWidget(self.tips_box)
 
-        self.approval_check = QCheckBox("Ask me before accepting files from a new device")
+        self.approval_check = QCheckBox("Ask me before allowing a new device")
         self.approval_check.setCursor(Qt.PointingHandCursor)
         self.approval_check.setChecked(bool(load_settings().get("require_approval", True)))
         approvals.enabled = self.approval_check.isChecked()
@@ -919,6 +1114,7 @@ class LocalDropWindow(QWidget):
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
         upload_signals.received.connect(self.on_file_received)
+        upload_signals.sent.connect(self.on_file_sent)
         upload_signals.approval_requested.connect(self.on_approval_requested)
         upload_signals.request_seen.connect(self.on_request_seen)
         upload_signals.env_probed.connect(self.on_env_probed)
@@ -1120,6 +1316,78 @@ class LocalDropWindow(QWidget):
                 QSystemTrayIcon.Information, 5000
             )
 
+    def on_file_sent(self, filename: str):
+        self.status_label.setText("●  FILE SENT TO PHONE")
+        if self.tray.isVisible():
+            self.tray.showMessage(
+                "LocalDrop — Sent to phone", filename,
+                QSystemTrayIcon.Information, 5000
+            )
+
+    def choose_shared_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Choose documents or files to send to your phone"
+        )
+        if paths:
+            self.add_shared_paths(paths)
+
+    def add_shared_paths(self, paths: list[str | Path]):
+        added = shared_files.add(paths)
+        self.refresh_shared_list()
+        if added:
+            count = len(added)
+            self.status_label.setText(
+                f"●  SHARED {count} FILE" + ("S" if count != 1 else "")
+            )
+
+    def refresh_shared_list(self):
+        items = shared_files.list_items()
+        self.shared_list.clear()
+        for entry in items:
+            row = QListWidgetItem(f"📄  {entry.name}  ({format_size(entry.size)})")
+            row.setData(Qt.UserRole, entry.file_id)
+            row.setToolTip(str(entry.path))
+            self.shared_list.addItem(row)
+        has_items = bool(items)
+        self.shared_list.setVisible(has_items)
+        self.shared_empty_label.setVisible(not has_items)
+        self._update_share_buttons()
+
+    def _update_share_buttons(self):
+        has_items = self.shared_list.count() > 0
+        has_selection = bool(self.shared_list.selectedItems())
+        self.clear_share_button.setEnabled(has_items)
+        self.remove_share_button.setEnabled(has_selection)
+
+    def remove_selected_shared_file(self):
+        for item in self.shared_list.selectedItems():
+            file_id = item.data(Qt.UserRole)
+            if file_id:
+                shared_files.remove(file_id)
+        self.refresh_shared_list()
+
+    def clear_shared_files(self):
+        shared_files.clear()
+        self.refresh_shared_list()
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls() and any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+            return
+        super().dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls():
+            local_files = [
+                u.toLocalFile() for u in event.mimeData().urls()
+                if u.isLocalFile() and Path(u.toLocalFile()).is_file()
+            ]
+            if local_files:
+                self.add_shared_paths(local_files)
+                event.acceptProposedAction()
+                return
+        super().dropEvent(event)
+
     def on_approval_requested(self, ip: str):
         if self.isMinimized():
             self.showNormal()
@@ -1129,7 +1397,7 @@ class LocalDropWindow(QWidget):
         box = QMessageBox(self)
         box.setWindowTitle("New device")
         box.setIcon(QMessageBox.Question)
-        box.setText(f"A device at {ip} wants to send files to this PC.")
+        box.setText(f"A device at {ip} wants to transfer files with this PC.")
         box.setInformativeText("Only allow it if it is your own phone or someone you trust.")
         allow = box.addButton("Allow", QMessageBox.AcceptRole)
         block = box.addButton("Block", QMessageBox.RejectRole)
