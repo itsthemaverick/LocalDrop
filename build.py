@@ -15,6 +15,7 @@ PyInstaller cannot cross-compile: run this on Windows for Windows and on Linux f
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import platform
@@ -284,6 +285,22 @@ def package_linux(app_dir: Path) -> None:
     print("  ->", target)
 
 
+def write_checksums() -> Path:
+    """Write SHA256SUMS.txt for all distributable archives/installers in release/."""
+    lines = []
+    for item in sorted(RELEASE.iterdir()):
+        if not item.is_file() or item.name == "SHA256SUMS.txt":
+            continue
+        digest = hashlib.sha256()
+        with item.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {item.name}")
+    sums_path = RELEASE / "SHA256SUMS.txt"
+    sums_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    return sums_path
+
+
 # ------------------------------------------------------------------ main
 def main() -> None:
     print(f"Building {APP_NAME} {VERSION} on {platform.system()} {platform.machine()}")
@@ -302,6 +319,7 @@ def main() -> None:
     else:
         shutil.make_archive(str(RELEASE / f"{APP_NAME}-{VERSION}-{sys.platform}"), "zip", DIST, APP_NAME)
 
+    write_checksums()
     step("Done. Your files are in:")
     for item in sorted(RELEASE.iterdir()):
         print("  ", item)

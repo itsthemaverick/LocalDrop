@@ -1122,8 +1122,13 @@ class LocalDropWindow(QWidget):
         upload_signals.server_error.connect(self.on_server_error)
 
         # ---- Footer ----------------------------------------------------
-        footer = QLabel(f"LOCALDROP V{APP_VERSION}  ·  TRANSFERS STAY ON YOUR LOCAL NETWORK")
+        footer = QLabel(
+            f'LOCALDROP V{APP_VERSION}  ·  TRANSFERS STAY ON YOUR LOCAL NETWORK  ·  '
+            f'BY <a href="https://github.com/itsthemaverick" style="color: #888888; text-decoration: none;">github.com/itsthemaverick</a>'
+        )
         footer.setObjectName("footer")
+        footer.setTextFormat(Qt.RichText)
+        footer.setOpenExternalLinks(True)
         spaced(footer, 0.8)
         footer.setAlignment(Qt.AlignCenter)
         root.addWidget(footer)

@@ -53,6 +53,7 @@ def _install_qt_stub_if_missing() -> bool:
     qtcore.Qt = types.SimpleNamespace(
         AlignCenter=0, AlignHCenter=0, AlignVCenter=0,
         NoPen=0, PointingHandCursor=0, TextSelectableByMouse=0,
+        RichText=1, UserRole=256,
         AA_EnableHighDpiScaling=0, AA_UseHighDpiPixmaps=0,
         ScrollBarAlwaysOff=0,
     )
@@ -349,13 +350,14 @@ class TestSecurityAndFlask(unittest.TestCase):
             self.assertEqual(entry["size"], len(doc_bytes))
             self.assertNotIn(str(self.tmpdir.name), ok_list.get_data(as_text=True))
 
-            # Home page renders both Send and Receive UI
+            # Home page renders both Send and Receive UI and author attribution
             page = self.client.get(f"/?token={localdrop.TOKEN}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
             self.assertEqual(page.status_code, 200)
             html = page.get_data(as_text=True)
             self.assertIn("Receive from PC", html)
             self.assertIn("/shared/", html)
             self.assertIn("/download/", html)
+            self.assertIn("github.com/itsthemaverick", html)
 
             # Valid download returns exact bytes
             with self.client.get(
@@ -404,6 +406,76 @@ class TestSecurityAndFlask(unittest.TestCase):
         finally:
             localdrop.shared_files.clear()
             win.close()
+
+    def test_reserve_destination_unique_suffixing(self):
+        folder = Path(self.tmpdir.name)
+        first = localdrop.reserve_destination(folder, "photo.jpg")
+        second = localdrop.reserve_destination(folder, "photo.jpg")
+        third = localdrop.reserve_destination(folder, "photo.jpg")
+        self.assertEqual(first.name, "photo.jpg")
+        self.assertEqual(second.name, "photo_1.jpg")
+        self.assertEqual(third.name, "photo_2.jpg")
+
+    def test_upload_no_files_returns_400(self):
+        resp = self.client.post(
+            f"/upload/{localdrop.TOKEN}",
+            data={},
+            content_type="multipart/form-data",
+            environ_base={"REMOTE_ADDR": "192.168.1.25"},
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("No files", resp.get_json()["error"])
+
+    def test_upload_insufficient_disk_space_returns_507(self):
+        from unittest import mock
+        fake_usage = type("Usage", (), {"total": 1000, "used": 990, "free": 10})()
+        with mock.patch("main.shutil.disk_usage", return_value=fake_usage):
+            resp = self.client.post(
+                f"/upload/{localdrop.TOKEN}",
+                data={"files": (io.BytesIO(b"hello"), "hello.txt")},
+                content_type="multipart/form-data",
+                environ_base={"REMOTE_ADDR": "192.168.1.25"},
+            )
+        self.assertEqual(resp.status_code, 507)
+        self.assertIn("disk space", resp.get_json()["error"].lower())
+
+    def test_upload_too_large_returns_413(self):
+        prev_max = localdrop.app.config["MAX_CONTENT_LENGTH"]
+        localdrop.app.config["MAX_CONTENT_LENGTH"] = 64
+        try:
+            resp = self.client.post(
+                f"/upload/{localdrop.TOKEN}",
+                data={"files": (io.BytesIO(b"x" * 256), "big.bin")},
+                content_type="multipart/form-data",
+                environ_base={"REMOTE_ADDR": "192.168.1.25"},
+            )
+            self.assertEqual(resp.status_code, 413)
+        finally:
+            localdrop.app.config["MAX_CONTENT_LENGTH"] = prev_max
+
+    def test_device_approvals_release_all(self):
+        mgr = localdrop.DeviceApprovals()
+        mgr.enabled = True
+        outcome = {}
+
+        def waiter():
+            outcome["allowed"] = mgr.check("192.168.1.99")
+
+        t = threading.Thread(target=waiter)
+        t.start()
+        for _ in range(50):
+            if "192.168.1.99" in mgr._pending:
+                break
+            threading.Event().wait(0.01)
+        mgr.release_all()
+        t.join(timeout=2)
+        self.assertFalse(outcome.get("allowed", True))
+
+    def test_security_headers_present(self):
+        resp = self.client.get(f"/?token={localdrop.TOKEN}", environ_base={"REMOTE_ADDR": "192.168.1.25"})
+        self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
+        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
 
 
 if __name__ == "__main__":

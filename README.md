@@ -1,59 +1,145 @@
 # LocalDrop
 
-Send files from your phone to your PC over your local network. No internet, no cloud, no account.
+Two-way file transfer between your phone and computer over your local Wi-Fi or mobile hotspot—no internet connection, cloud account, or companion mobile app required.
 
-1. Start LocalDrop on the PC.
-2. Connect the phone to the same Wi-Fi / hotspot.
-3. Scan the QR code, pick files, tap **Send to PC**.
+Built by **[github.com/itsthemaverick](https://github.com/itsthemaverick)**.
 
-Files go to `Desktop/LocalDrop` by default (change it with **Browse folder**; the choice is remembered).
+---
 
-## Run from source
+## Product Overview
 
-    pip install -r requirements.txt
-    python main.py
+| Desktop App (`PyQt5` + Embedded `Flask`) | Mobile Browser Interface (`No Internet Required`) |
+|---|---|
+| ![LocalDrop desktop window showing storage destination, Send to Phone queue, Received Files feed, and QR code](docs/assets/screenshots/desktop-main-window.png) | ![LocalDrop mobile homepage on Android without internet access](docs/assets/screenshots/mobile-homepage.jpg) |
 
-## Build real software (installer / AppImage)
+> See [docs/assets/demos/localdrop-workflow.gif](docs/assets/demos/localdrop-workflow.gif) for the end-to-end transfer workflow.
 
-    pip install -r requirements-build.txt
-    python build.py
+---
 
-| OS | Output in `release/` |
-|----|----------------------|
-| Windows | `LocalDrop-Setup-<ver>.exe` (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)), plus a portable `.zip` |
-| Linux | `LocalDrop-<ver>-<arch>.AppImage` (needs [appimagetool](https://github.com/AppImage/appimagetool/releases) on PATH), plus a `.tar.gz` with `install.sh` |
+## The Problem
 
-PyInstaller can't cross-compile, so build on each OS. Pushing a tag like `v1.2.0` (or running the workflow by hand)
-makes GitHub Actions build both and attach them as downloadable artifacts. For Linux builds, use an older
-distro (the workflow uses Ubuntu 22.04) so the binary runs on more systems.
+Moving photos, PDFs, or documents between a phone and a Windows or Linux computer often falls back to USB cables, email attachments, or cloud drives that require internet access and upload personal files to external servers. LocalDrop runs a temporary HTTP server directly on your PC so devices on the same local network or phone hotspot can exchange files peer-to-peer.
 
-Your own icon: put `icon.png` and `icon.ico` in `assets/` before building.
+---
 
-## Security model
+## Key Features
 
-- Random 160-bit token in the QR code, new on every launch.
-- Only private / local-network client addresses are accepted.
-- First upload from a new device asks you to **Allow** or **Block** (can be switched off in the app).
-- Uploads only: nothing on your PC can be listed or downloaded.
-- Program/script file types (`.exe`, `.bat`, `.js`, `.ps1`, ...) are refused. Edit `BLOCKED_EXTENSIONS` in `main.py` to change this.
-- Not included: HTTPS. Traffic is plain HTTP, so use it on your own hotspot or home Wi-Fi, not on public networks.
+- **Two-way transfers:** Send files from phone to PC (**Send to PC**) and share selected documents from PC to phone (**Send to Phone** / **Receive from PC**).
+- **Zero mobile install:** Scan the desktop QR code with any phone camera/browser to open the web interface.
+- **No internet required:** Works over a private router or a phone mobile hotspot with cellular data/internet off.
+- **Smart IPv4 selection (`netdiag.py`):** Ranks physical Wi-Fi and Windows Mobile Hotspot (`192.168.137.1`) adapters ahead of WSL, Hyper-V, VirtualBox, Docker, and VPN interfaces, with an in-app **Address** dropdown.
+- **Built-in firewall & connection diagnostics:** Detects Windows *Public* network profiles lacking allow rules, provides a one-click UAC **Allow on this network** action, displays `ufw`/`firewalld` hints on Linux, records **Last request seen**, and includes a **Test connection** self-check.
+- **Defensive upload handling:** 160-bit per-launch token, private/local IP filtering, optional per-device **Allow / Block** prompt, Unicode-safe filename sanitisation, executable extension blocking, `50 MiB` free-space guard, and atomic `.part` + `os.replace` writes.
 
-## Troubleshooting
+---
 
-- **Phone can't connect (Windows):**
-  - During setup, keep **"Also allow on Public networks (needed for most phone hotspots)"** checked. Windows often marks phone hotspots and new Wi-Fi networks as *Public*.
-  - If you skipped it (or dismissed a Windows Firewall prompt), LocalDrop will show a firewall banner with an **Allow on this network** button, or you can switch the Wi-Fi profile to *Private* in **Settings > Network & internet**.
-- **Multiple network adapters / VPN / Windows Mobile Hotspot:** if your PC has a VPN, WSL/Hyper-V, or VirtualBox, use the **Address** dropdown in panel 02 (or click **Refresh address**) to switch to your Wi-Fi or Windows Mobile Hotspot (`192.168.137.1`) address.
-- **Self-diagnosis:** click **Test connection** to verify both `127.0.0.1` and the selected LAN IP from the PC, and check **Last request seen** to tell whether your phone's packets are reaching the PC at all.
-- **Phone-side checks:** turn off any VPN on the phone, disable Android's *"Switch to mobile data automatically"* (or briefly disable mobile data on no-internet hotspots), keep `http://` instead of `https://`, and avoid office/hotel Wi-Fi with AP/client isolation.
-- **Phone can't connect (Linux):** `sudo ufw allow 5000:5019/tcp` (or `sudo firewall-cmd --add-port=5000-5019/tcp` for `firewalld`).
-- **Windows "protected your PC" (SmartScreen):** the app is unsigned. Click *More info* > *Run anyway*.
-- **Log file:** `%APPDATA%\LocalDrop\localdrop.log` (Windows) or `~/.config/LocalDrop/localdrop.log` (Linux).
+## How It Works
 
-## Changelog
+1. On launch, LocalDrop starts a threaded `Flask`/`Werkzeug` server bound to `0.0.0.0` (first free port in `5000`–`5019`) and generates a fresh 160-bit `TOKEN`.
+2. `netdiag.py` probes active IPv4 interfaces and encodes `http://<lan-ip>:<port>/?token=<TOKEN>` as a QR code in the PyQt5 window.
+3. The phone loads the responsive HTML/CSS/JS app directly from the PC, uploads files via `multipart/form-data` with live `XMLHttpRequest` progress, or polls `/shared/<token>` to download files queued from the desktop.
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes (latest: **1.2.1**).
+---
+
+## Three-Step Quick Start
+
+1. **Open LocalDrop** on your PC (choose a destination folder if you want something other than `Desktop/LocalDrop`).
+2. **Connect your phone** to the same Wi-Fi network or mobile hotspot and **scan the QR code**.
+3. **Transfer files:** Pick files on your phone and tap **Send to PC**, or drag files into **Send to Phone** on the desktop and download them from the **Receive from PC** tab.
+
+---
+
+## Installation
+
+### Windows (Packaged Build or Source)
+
+- **Windows Installer (`release/LocalDrop-Setup-0.4.0.exe`):** Built with Inno Setup (`build/localdrop.iss`). Installs to Program Files, creates Start Menu shortcuts, and offers **"Also allow on Public networks (needed for most phone hotspots)"** (checked by default) to configure Windows Firewall via `netsh`. *(Note: `LocalDrop.exe` is unsigned, so Windows SmartScreen may require **More info → Run anyway**; end-to-end installer wizard execution is tracked in [docs/open-items.md](docs/open-items.md).)*
+- **Windows Portable (`release/LocalDrop-0.4.0-windows-portable.zip`):** Extract and run `LocalDrop.exe` without installing.
+- **Run from source:**
+  ```powershell
+  pip install -r requirements.txt
+  python main.py
+  ```
+
+### Linux (Source & Build Pipeline — Unverified Runtime)
+
+[build.py](build.py) and [.github/workflows/build.yml](.github/workflows/build.yml) include Linux packaging targets (`LocalDrop-<ver>-linux-<arch>.tar.gz` with `install.sh`, and `LocalDrop-<ver>-<arch>.AppImage`), and [netdiag.py](netdiag.py) checks `ufw` / `firewalld` (`5000:5019/tcp`). However, **Linux execution and Linux packaging have not yet been tested on a physical Linux system** (see [docs/07-build-and-packaging.md](docs/07-build-and-packaging.md) and [docs/open-items.md](docs/open-items.md)).
+
+### Building Locally
+
+```powershell
+pip install -r requirements-build.txt
+python build.py
+```
+
+---
+
+## Screenshots & Demo
+
+| File Selection on Mobile | Upload Progress & Confirmation | Desktop Received Activity |
+|---|---|---|
+| ![Mobile file selection](docs/assets/screenshots/mobile-file-selection.png) | ![Mobile upload success](docs/assets/screenshots/mobile-upload-success.png) | ![Desktop received files list](docs/assets/screenshots/desktop-file-received.png) |
+
+Full UI breakdown and screenshot gallery: **[docs/06-ui-and-design-system.md](docs/06-ui-and-design-system.md)**.
+
+---
+
+## Architecture & Technology Stack
+
+```text
+Phone Browser (HTML/CSS/JS) ──HTTP/TCP (5000-5019)──▶ Flask + Werkzeug Thread ──▶ UploadSignals ──▶ PyQt5 GUI
+                                                               │
+                                                               └──▶ netdiag.py (IP Ranking & Firewall Diagnostics)
+```
+
+- **Backend & Desktop:** Python `3.12`, `PyQt5`, `Flask`, `Werkzeug`, `qrcode[pil]`, `Pillow`
+- **Frontend:** Vanilla HTML5, CSS3, JavaScript (`XMLHttpRequest`, `FormData`, `fetch`)
+- **Packaging & CI:** `PyInstaller` (one-dir `--windowed`), `Inno Setup`, GitHub Actions (`build.yml`)
+- **Testing & Benchmarking:** `unittest` (`20` tests in [tests/test_localdrop.py](tests/test_localdrop.py)) and [scripts/benchmark.py](scripts/benchmark.py)
+
+---
+
+## Security & Privacy Considerations
+
+- **No cloud relay:** Files stay on your local network and are never uploaded to external servers.
+- **Access controls:** Private/local IP check (`is_local_client`), 160-bit per-launch token (`secrets.compare_digest`), interactive per-IP device approval (`DeviceApprovals`), `safe_filename()` path sanitisation, 24 blocked executable/script extensions (`BLOCKED_EXTENSIONS`), and atomic `.part` + `os.replace` writes.
+- **Important limitation — plain HTTP:** Traffic is **not** encrypted with HTTPS/TLS. Use LocalDrop only on trusted home Wi-Fi or your own mobile hotspot, never on untrusted public Wi-Fi. Full threat model: **[docs/05-security.md](docs/05-security.md)**.
+
+---
+
+## Documentation
+
+Start at **[docs/README.md](docs/README.md)** or jump directly to:
+
+- **[Two-Minute Recruiter & Portfolio Summary](docs/00-recruiter-summary.md)**
+- **[The Development Journey (`v0.0` → `v0.4.0`)](docs/01-journey.md)**
+- **[Networking Fundamentals Behind LocalDrop](docs/02-networking-fundamentals.md)**
+- **[Engineering Design Decisions](docs/03-design-decisions.md)**
+- **[System Architecture & Diagrams](docs/04-architecture.md)**
+- **[Security & Threat Model](docs/05-security.md)**
+- **[Build & Packaging](docs/07-build-and-packaging.md)**
+- **[CI/CD & Releases](docs/08-ci-cd-and-releases.md)**
+- **[Testing & Benchmarks](docs/09-testing.md)**
+- **[Troubleshooting Guide](docs/10-troubleshooting.md)**
+- **[Lessons Learned & Roadmap](docs/11-lessons-and-roadmap.md)**
+- **[Open Items & Verification Gaps](docs/open-items.md)**
+
+---
+
+## Contributing & Verification
+
+```powershell
+# Run automated unit and integration tests
+python -m unittest discover -s tests -v
+
+# Run local loopback HTTP upload/download throughput benchmark
+python scripts/benchmark.py --sizes-mb 1 10 50 --reps 3
+```
+
+Issues and pull requests are welcome at [github.com/itsthemaverick/LocalDrop](https://github.com/itsthemaverick/LocalDrop). Check [docs/open-items.md](docs/open-items.md) for current verification priorities.
+
+---
 
 ## License
 
-PyQt5 is GPL-licensed, so release LocalDrop under **GPLv3** (add a `LICENSE` file with the GPLv3 text).
+PyQt5 is licensed under the GPL, so LocalDrop is released under the **[GNU General Public License v3.0 (GPLv3)](LICENSE)**.
