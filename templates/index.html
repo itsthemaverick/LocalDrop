@@ -39,7 +39,7 @@
 
         .subtitle {
             color: #aaa;
-            margin: 5px 0 28px
+            margin: 5px 0 24px
         }
 
         .card {
@@ -50,11 +50,84 @@
             box-shadow: 0 18px 50px #0005
         }
 
+        .tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            background: #141414;
+            border: 1px solid #2e2e2e;
+            border-radius: 12px;
+            padding: 5px;
+            margin-bottom: 20px
+        }
+
+        .tab {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 10px 12px;
+            border: 0;
+            border-radius: 9px;
+            background: transparent;
+            color: #aaa;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: .15s
+        }
+
+        .tab.active {
+            background: #e63946;
+            color: #fff
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: #65d99a;
+            color: #101010;
+            font-size: 11px;
+            font-weight: 800
+        }
+
+        .tab.active .badge {
+            background: #fff;
+            color: #e63946
+        }
+
         .eyebrow {
             font-size: 12px;
             letter-spacing: 1.6px;
             color: #e63946;
             font-weight: 800
+        }
+
+        .section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px
+        }
+
+        .refresh-btn {
+            padding: 7px 12px;
+            border-radius: 8px;
+            background: #292929;
+            border: 1px solid #4d4d4d;
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer
+        }
+
+        .refresh-btn:active {
+            transform: scale(.97)
         }
 
         .dropzone {
@@ -198,6 +271,71 @@
             animation: appear .2s ease-out
         }
 
+        .shared-list {
+            margin-top: 16px;
+            display: grid;
+            gap: 10px
+        }
+
+        .shared-empty {
+            border: 1.5px dashed #444;
+            background: #151515;
+            border-radius: 14px;
+            padding: 24px 16px;
+            text-align: center;
+            color: #999;
+            font-size: 13px;
+            line-height: 1.5
+        }
+
+        .shared-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 14px;
+            background: #151515;
+            border: 1px solid #343434;
+            border-radius: 12px;
+            animation: appear .2s ease-out
+        }
+
+        .shared-meta {
+            min-width: 0;
+            flex: 1
+        }
+
+        .shared-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #f5f5f5;
+            overflow-wrap: anywhere
+        }
+
+        .shared-size {
+            font-size: 12px;
+            color: #999;
+            margin-top: 2px
+        }
+
+        .download-btn {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 9px 14px;
+            border-radius: 9px;
+            background: #e63946;
+            color: #fff;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 700
+        }
+
+        .download-btn:active {
+            transform: scale(.97)
+        }
+
         @keyframes appear {
             from {
                 opacity: 0;
@@ -227,33 +365,70 @@
 <body>
     <main class="container">
         <h1 class="brand">LocalDrop</h1>
-        <p class="subtitle">Send files directly to your PC. No internet required.</p>
+        <p class="subtitle">Send or receive files directly with your PC. No internet required.</p>
         <section class="card">
-            <div class="eyebrow">PRIVATE LOCAL TRANSFER</div>
-            <div class="dropzone" id="dropzone">
-                <div class="file-icon">⇧</div>
-                <p class="drop-title">Drop your files here</p>
-                <p class="hint">or choose them from your phone</p>
-                <input type="file" id="files" multiple><label class="choose" for="files">＋ &nbsp; Choose files</label>
-                <p class="selection" id="selectedFiles">No files selected</p>
+            <div class="tabs" role="tablist">
+                <button class="tab active" id="tabSend" type="button" role="tab" aria-selected="true">Send to PC</button>
+                <button class="tab" id="tabReceive" type="button" role="tab" aria-selected="false">
+                    Receive from PC <span class="badge" id="sharedBadge" hidden>0</span>
+                </button>
             </div>
-            <button class="send" id="uploadButton" type="button">Send to PC</button>
-            <div class="progress" id="progressSection" hidden>
-                <div class="progress-info"><span id="progressLabel">Uploading...</span><span
-                        id="progressPercent">0%</span></div>
-                <div class="track">
-                    <div class="bar" id="progressBar"></div>
+
+            <div id="panelSend">
+                <div class="eyebrow">SEND FILES TO PC</div>
+                <div class="dropzone" id="dropzone">
+                    <div class="file-icon">⇧</div>
+                    <p class="drop-title">Drop your files here</p>
+                    <p class="hint">or choose them from your phone</p>
+                    <input type="file" id="files" multiple><label class="choose" for="files">＋ &nbsp; Choose files</label>
+                    <p class="selection" id="selectedFiles">No files selected</p>
                 </div>
+                <button class="send" id="uploadButton" type="button">Send to PC</button>
+                <div class="progress" id="progressSection" hidden>
+                    <div class="progress-info"><span id="progressLabel">Uploading...</span><span
+                            id="progressPercent">0%</span></div>
+                    <div class="track">
+                        <div class="bar" id="progressBar"></div>
+                    </div>
+                </div>
+                <p class="status" id="status" aria-live="polite">Waiting for files...</p>
+                <div class="received" id="received" aria-live="polite"></div>
             </div>
-            <p class="status" id="status" aria-live="polite">Waiting for files...</p>
-            <div class="received" id="received" aria-live="polite"></div>
+
+            <div id="panelReceive" hidden>
+                <div class="section-head">
+                    <div class="eyebrow">AVAILABLE FROM PC</div>
+                    <button class="refresh-btn" id="refreshSharedButton" type="button">Refresh</button>
+                </div>
+                <div class="shared-list" id="sharedList">
+                    <div class="shared-empty">No documents shared from your PC yet.<br>Add files in the LocalDrop desktop app and they'll appear here.</div>
+                </div>
+                <p class="status" id="receiveStatus" aria-live="polite">Syncing with your PC…</p>
+            </div>
         </section>
         <div class="footer">LOCALDROP · PRIVATE LOCAL NETWORK TRANSFER</div>
     </main>
     <script>
         window.LOCALDROP_TOKEN = {{token | tojson}};
+        const tokenParam = encodeURIComponent(window.LOCALDROP_TOKEN);
         const input = document.getElementById('files'), status = document.getElementById('status'), button = document.getElementById('uploadButton'), dropzone = document.getElementById('dropzone'), received = document.getElementById('received');
         const progressSection = document.getElementById('progressSection'), progressBar = document.getElementById('progressBar'), progressPercent = document.getElementById('progressPercent'), progressLabel = document.getElementById('progressLabel');
+        const tabSend = document.getElementById('tabSend'), tabReceive = document.getElementById('tabReceive'), panelSend = document.getElementById('panelSend'), panelReceive = document.getElementById('panelReceive');
+        const sharedList = document.getElementById('sharedList'), sharedBadge = document.getElementById('sharedBadge'), receiveStatus = document.getElementById('receiveStatus');
+
+        function setTab(mode) {
+            const isSend = mode === 'send';
+            tabSend.classList.toggle('active', isSend);
+            tabReceive.classList.toggle('active', !isSend);
+            tabSend.setAttribute('aria-selected', String(isSend));
+            tabReceive.setAttribute('aria-selected', String(!isSend));
+            panelSend.hidden = !isSend;
+            panelReceive.hidden = isSend;
+            if (!isSend) fetchSharedFiles();
+        }
+        tabSend.addEventListener('click', () => setTab('send'));
+        tabReceive.addEventListener('click', () => setTab('receive'));
+
         function showSelected() {const n = input.files.length; document.getElementById('selectedFiles').textContent = n ? `${n} file${n === 1 ? '' : 's'} selected · ${Array.from(input.files).map(f => f.name).join(', ')}` : 'No files selected';}
         input.addEventListener('change', showSelected);
         ['dragenter', 'dragover'].forEach(e => dropzone.addEventListener(e, event => {event.preventDefault(); dropzone.classList.add('drag')}));['dragleave', 'drop'].forEach(e => dropzone.addEventListener(e, event => {event.preventDefault(); dropzone.classList.remove('drag')})); dropzone.addEventListener('drop', event => {if (event.dataTransfer.files.length) {input.files = event.dataTransfer.files; showSelected();} });
@@ -261,9 +436,73 @@
         function uploadFiles() {
             if (!input.files.length) {status.textContent = 'Choose at least one file first.'; status.className = 'status error'; return;} const names = Array.from(input.files).map(f => f.name), data = new FormData(); for (const file of input.files) data.append('files', file); const xhr = new XMLHttpRequest(); button.disabled = true; button.textContent = 'Sending files…'; status.className = 'status'; status.textContent = 'Preparing your transfer…'; progressSection.hidden = false; progressBar.style.width = '0%'; progressPercent.textContent = '0%'; progressLabel.textContent = 'Uploading…';
             xhr.upload.addEventListener('progress', e => {if (!e.lengthComputable) return; const pct = Math.round(e.loaded / e.total * 100); progressBar.style.width = pct + '%'; progressPercent.textContent = pct + '%'; progressLabel.textContent = pct === 100 ? 'Saving on PC…' : 'Uploading…'; status.textContent = `Transferring ${names.length} file(s) · ${pct}%`;});
-            xhr.open('POST', '/upload/' + encodeURIComponent(window.LOCALDROP_TOKEN)); xhr.onload = () => {button.disabled = false; button.textContent = 'Send to PC'; let result = {}; try {result = JSON.parse(xhr.responseText)} catch (_) { } if (xhr.status >= 200 && xhr.status < 300) {const files = Array.isArray(result.files) ? result.files : []; progressBar.style.width = '100%'; progressPercent.textContent = '100%'; progressLabel.textContent = 'Complete'; const skipped = Array.isArray(result.skipped) ? result.skipped : [], failed = Array.isArray(result.failed) ? result.failed : []; status.textContent = `Successfully received ${files.length} file(s) on your PC.` + (skipped.length ? ` Skipped (blocked file type): ${skipped.join(', ')}.` : '') + (failed.length ? ` Could not save: ${failed.join(', ')}.` : ''); status.className = 'status success'; files.forEach(name => {const item = document.createElement('div'); item.className = 'notice'; item.textContent = '✓  Received: ' + name; received.prepend(item)}); input.value = ''; showSelected();} else {status.textContent = 'Upload failed: ' + (result.error || 'Server error'); status.className = 'status error'; progressLabel.textContent = 'Failed';} };
+            xhr.open('POST', '/upload/' + tokenParam); xhr.onload = () => {button.disabled = false; button.textContent = 'Send to PC'; let result = {}; try {result = JSON.parse(xhr.responseText)} catch (_) { } if (xhr.status >= 200 && xhr.status < 300) {const files = Array.isArray(result.files) ? result.files : []; progressBar.style.width = '100%'; progressPercent.textContent = '100%'; progressLabel.textContent = 'Complete'; const skipped = Array.isArray(result.skipped) ? result.skipped : [], failed = Array.isArray(result.failed) ? result.failed : []; status.textContent = `Successfully received ${files.length} file(s) on your PC.` + (skipped.length ? ` Skipped (blocked file type): ${skipped.join(', ')}.` : '') + (failed.length ? ` Could not save: ${failed.join(', ')}.` : ''); status.className = 'status success'; files.forEach(name => {const item = document.createElement('div'); item.className = 'notice'; item.textContent = '✓  Received: ' + name; received.prepend(item)}); input.value = ''; showSelected();} else {status.textContent = 'Upload failed: ' + (result.error || 'Server error'); status.className = 'status error'; progressLabel.textContent = 'Failed';} };
             xhr.onerror = () => {button.disabled = false; button.textContent = 'Send to PC'; status.textContent = 'Network error. Check that both devices are connected to the same hotspot.'; status.className = 'status error'; progressLabel.textContent = 'Failed';}; xhr.send(data);
         }
+
+        let lastSharedSignature = '';
+        function renderSharedFiles(files) {
+            sharedBadge.textContent = String(files.length);
+            sharedBadge.hidden = files.length === 0;
+            const signature = JSON.stringify(files);
+            if (signature === lastSharedSignature) return;
+            lastSharedSignature = signature;
+
+            sharedList.innerHTML = '';
+            if (!files.length) {
+                const empty = document.createElement('div');
+                empty.className = 'shared-empty';
+                empty.textContent = "No documents shared from your PC yet. Add files in the LocalDrop desktop app and they'll appear here.";
+                sharedList.appendChild(empty);
+                return;
+            }
+            files.forEach(file => {
+                const row = document.createElement('div');
+                row.className = 'shared-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'shared-meta';
+                const nameEl = document.createElement('div');
+                nameEl.className = 'shared-name';
+                nameEl.textContent = file.name;
+                const sizeEl = document.createElement('div');
+                sizeEl.className = 'shared-size';
+                sizeEl.textContent = file.size_label || '';
+                meta.appendChild(nameEl);
+                meta.appendChild(sizeEl);
+
+                const link = document.createElement('a');
+                link.className = 'download-btn';
+                link.textContent = 'Download';
+                link.href = `/download/${tokenParam}/${encodeURIComponent(file.id)}`;
+                link.setAttribute('download', file.name);
+
+                row.appendChild(meta);
+                row.appendChild(link);
+                sharedList.appendChild(row);
+            });
+        }
+
+        async function fetchSharedFiles() {
+            try {
+                const res = await fetch('/shared/' + tokenParam, {cache: 'no-store'});
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                const files = Array.isArray(data.files) ? data.files : [];
+                renderSharedFiles(files);
+                receiveStatus.className = 'status';
+                receiveStatus.textContent = files.length
+                    ? `${files.length} document${files.length === 1 ? '' : 's'} ready to download.`
+                    : 'Waiting for files from your PC…';
+            } catch (_) {
+                receiveStatus.className = 'status error';
+                receiveStatus.textContent = 'Could not sync with your PC. Check the hotspot connection.';
+            }
+        }
+
+        document.getElementById('refreshSharedButton').addEventListener('click', fetchSharedFiles);
+        fetchSharedFiles();
+        setInterval(() => {if (!document.hidden) fetchSharedFiles();}, 3500);
     </script>
 </body>
 
